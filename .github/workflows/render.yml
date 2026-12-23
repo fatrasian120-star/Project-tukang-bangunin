@@ -1,0 +1,55 @@
+name: Render video paralel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unzip project
+        run: |
+          ZIP=$(ls tukang_bangunin*.zip | sort -V | tail -1)
+          unzip -q -o "$ZIP" -x ".github/*"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node render.mjs --chunk ${{ matrix.chunk }} --chunks 12
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frames-${{ matrix.chunk }}
+          path: frames/
+          retention-days: 1
+
+  gabung:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unzip project
+        run: |
+          ZIP=$(ls tukang_bangunin*.zip | sort -V | tail -1)
+          unzip -q -o "$ZIP" -x ".github/*"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: frames-*
+          path: frames
+          merge-multiple: true
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Jadikan MP4
+        run: |
+          ffmpeg -framerate 24 -i frames/f%05d.jpg -i audio/mix.wav -shortest \
+            -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 \
+            -movflags +faststart short.mp4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: short-final
+          path: short.mp4
